@@ -1,0 +1,52 @@
+name: bdsnowflake
+
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: snowflake
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - ./sql:/lab-sql:ro
+      - ./исходные данные:/source-data:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD=$$POSTGRES_PASSWORD psql -X -w -h 127.0.0.1
+          -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Atqc
+          "SELECT 1" | grep -qx 1
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  load:
+    image: postgres:18
+    environment:
+      PGHOST: db
+      PGDATABASE: snowflake
+      PGUSER: lab
+      PGPASSWORD: lab
+    volumes:
+      - ./sql:/lab-sql:ro
+    command: ["psql", "-X", "-f", "/lab-sql/00_init.sql"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  adminer:
+    image: adminer:5-standalone
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    ports:
+      - "127.0.0.1:${ADMINER_PORT:-8081}:8080"
+    depends_on:
+      load:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
